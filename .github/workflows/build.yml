@@ -1,0 +1,30 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Download offline engines and models
+        run: |
+          set -e
+          mkdir -p app/libs app/src/main/assets/tessdata app/src/main/assets/whisper
+          curl -fL --retry 3 -o app/libs/sherpa-onnx.aar https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-1.13.8.aar
+          for l in urd ara eng; do
+            curl -fL --retry 3 -o app/src/main/assets/tessdata/$l.traineddata https://github.com/tesseract-ocr/tessdata_best/raw/4.1.0/$l.traineddata
+          done
+          M=base
+          curl -fL --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-$M.tar.bz2 | tar xj
+          D=sherpa-onnx-whisper-$M
+          cp $D/$M-encoder.int8.onnx app/src/main/assets/whisper/encoder.onnx
+          cp $D/$M-decoder.int8.onnx app/src/main/assets/whisper/decoder.onnx
+          cp $D/$M-tokens.txt app/src/main/assets/whisper/tokens.txt
+      - run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MSF-Smart-Text-Pro-APK
+          path: app/build/outputs/apk/debug/*.apk
