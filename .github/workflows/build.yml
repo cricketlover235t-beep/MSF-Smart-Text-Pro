@@ -9,7 +9,23 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
+      - name: Find project (folder or ZIP)
+        run: |
+          set -e
+          find_root() { find . -name settings.gradle.kts -not -path './.git/*' | sort -V | tail -n 1; }
+          F=$(find_root)
+          if [ -z "$F" ]; then
+            Z=$(find . -name '*.zip' -not -path './.git/*' | sort -V | tail -n 1)
+            if [ -n "$Z" ]; then unzip -oq "$Z" -d unzipped; F=$(find_root); fi
+          fi
+          if [ -z "$F" ]; then
+            echo "settings.gradle.kts not found. Files in repository:"
+            find . -type f -not -path './.git/*'
+            exit 1
+          fi
+          echo "PROJECT=$(dirname "$F")" >> "$GITHUB_ENV"
       - name: Download offline engines and models
+        working-directory: ${{ env.PROJECT }}
         run: |
           set -e
           mkdir -p app/libs app/src/main/assets/tessdata app/src/main/assets/whisper
@@ -17,14 +33,15 @@ jobs:
           for l in urd ara eng; do
             curl -fL --retry 3 -o app/src/main/assets/tessdata/$l.traineddata https://github.com/tesseract-ocr/tessdata_best/raw/4.1.0/$l.traineddata
           done
-          M=base
+          M=base   # use "small" for better Urdu (much bigger APK)
           curl -fL --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-$M.tar.bz2 | tar xj
           D=sherpa-onnx-whisper-$M
           cp $D/$M-encoder.int8.onnx app/src/main/assets/whisper/encoder.onnx
           cp $D/$M-decoder.int8.onnx app/src/main/assets/whisper/decoder.onnx
           cp $D/$M-tokens.txt app/src/main/assets/whisper/tokens.txt
       - run: gradle assembleDebug --no-daemon
+        working-directory: ${{ env.PROJECT }}
       - uses: actions/upload-artifact@v4
         with:
           name: MSF-Smart-Text-Pro-APK
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ env.PROJECT }}/app/build/outputs/apk/debug/*.apk
